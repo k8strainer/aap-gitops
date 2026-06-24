@@ -1,0 +1,11 @@
+- name: AAP Resource Operator GitOps POC
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Show execution context
+      ansible.builtin.debug:
+        msg:
+          - "AAP Resource Operator POC executed successfully."
+          - "This playbook was loaded from a public Git repository."
