@@ -1,0 +1,57 @@
+- name: List OpenShift namespaces from inside an AAP container group job pod
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    kube_api_url: "https://kubernetes.default.svc"
+    kube_token_path: "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    kube_ca_path: "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+
+  tasks:
+    - name: Check mounted service account token
+      ansible.builtin.stat:
+        path: "{{ kube_token_path }}"
+      register: kube_token_file
+
+    - name: Check mounted service account CA certificate
+      ansible.builtin.stat:
+        path: "{{ kube_ca_path }}"
+      register: kube_ca_file
+
+    - name: Fail when the playbook is not running inside a Kubernetes service account context
+      ansible.builtin.assert:
+        that:
+          - kube_token_file.stat.exists
+          - kube_ca_file.stat.exists
+        fail_msg: >-
+          The Kubernetes service account token or CA certificate is missing.
+          This playbook is expected to run inside an AAP container group pod.
+
+    - name: Read mounted service account token
+      ansible.builtin.slurp:
+        src: "{{ kube_token_path }}"
+      register: kube_token
+      no_log: true
+
+    - name: Read namespaces through the Kubernetes API
+      ansible.builtin.uri:
+        url: "{{ kube_api_url }}/api/v1/namespaces"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ kube_token.content | b64decode | trim }}"
+          Accept: "application/json"
+        return_content: true
+        status_code: 200
+        validate_certs: true
+        ca_path: "{{ kube_ca_path }}"
+      register: namespace_response
+      no_log: true
+
+    - name: Build sorted namespace list
+      ansible.builtin.set_fact:
+        namespace_names: "{{ namespace_response.json.items | map(attribute='metadata.name') | list | sort }}"
+
+    - name: Print namespace names
+      ansible.builtin.debug:
+        var: namespace_names
