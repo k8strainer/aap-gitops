@@ -1,37 +1,24 @@
-- name: List OpenShift namespaces from inside an AAP container group job pod
+- name: List OpenShift namespaces from an AAP job with explicit API credentials
   hosts: localhost
   connection: local
   gather_facts: false
 
   vars:
-    kube_api_url: "https://kubernetes.default.svc"
-    kube_token_path: "/var/run/secrets/kubernetes.io/serviceaccount/token"
-    kube_ca_path: "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    kube_api_url: "{{ ocp_api_url }}"
+    kube_api_token: "{{ ocp_api_token }}"
+    kube_validate_certs: "{{ ocp_validate_certs | default(true) }}"
+    kube_ca_cert: "{{ ocp_ca_cert | default('') }}"
+    kube_ca_path: "/tmp/ocp-ca.crt"
 
   tasks:
-    - name: Check mounted service account token
-      ansible.builtin.stat:
-        path: "{{ kube_token_path }}"
-      register: kube_token_file
-
-    - name: Check mounted service account CA certificate
-      ansible.builtin.stat:
-        path: "{{ kube_ca_path }}"
-      register: kube_ca_file
-
-    - name: Fail when the playbook is not running inside a Kubernetes service account context
-      ansible.builtin.assert:
-        that:
-          - kube_token_file.stat.exists
-          - kube_ca_file.stat.exists
-        fail_msg: >-
-          The Kubernetes service account token or CA certificate is missing.
-          This playbook is expected to run inside an AAP container group pod.
-
-    - name: Read mounted service account token
-      ansible.builtin.slurp:
-        src: "{{ kube_token_path }}"
-      register: kube_token
+    - name: Write CA certificate when provided
+      ansible.builtin.copy:
+        dest: "{{ kube_ca_path }}"
+        content: "{{ kube_ca_cert }}"
+        mode: "0600"
+      when:
+        - kube_validate_certs | bool
+        - kube_ca_cert | length > 0
       no_log: true
 
     - name: Read namespaces through the Kubernetes API
@@ -39,12 +26,12 @@
         url: "{{ kube_api_url }}/api/v1/namespaces"
         method: GET
         headers:
-          Authorization: "Bearer {{ kube_token.content | b64decode | trim }}"
+          Authorization: "Bearer {{ kube_api_token | trim }}"
           Accept: "application/json"
         return_content: true
         status_code: 200
-        validate_certs: true
-        ca_path: "{{ kube_ca_path }}"
+        validate_certs: "{{ kube_validate_certs | bool }}"
+        ca_path: "{{ kube_ca_path if (kube_validate_certs | bool and kube_ca_cert | length > 0) else omit }}"
       register: namespace_response
       no_log: true
 
