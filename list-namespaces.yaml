@@ -33,7 +33,7 @@
         validate_certs: "{{ kube_validate_certs | bool }}"
         ca_path: "{{ kube_ca_path if (kube_validate_certs | bool and kube_ca_cert | length > 0) else omit }}"
       register: namespace_response
-      no_log: true
+      no_log: false
 
     - name: Build sorted namespace list
       ansible.builtin.set_fact:
